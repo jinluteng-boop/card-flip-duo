@@ -16,3 +16,5 @@
 /* Keep compact controls easy to touch without crowding the visual rhythm. */
 .color-swatch::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:transparent}.chip{min-height:44px}.collection-card button{min-height:44px}.collection-card .delete-button{min-height:44px;min-width:36px}.header-actions button{min-height:44px}.header-actions .icon-button{min-width:40px}.draw-tools .button{min-height:44px}
 @media(max-width:380px){.header-actions{gap:2px}.header-actions .button{padding-left:6px;padding-right:6px}.header-actions #new-button{padding-left:5px;padding-right:5px}.header-actions .icon-button{min-width:38px}}
+
+.draw-message[data-kind=error]{color:#a14467;background:#fce9ef;border-radius:10px;padding:9px 12px;font-weight:600}

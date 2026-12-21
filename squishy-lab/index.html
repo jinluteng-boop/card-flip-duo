@@ -27,6 +27,8 @@
 .color-swatch::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:transparent}.chip{min-height:44px}.collection-card button{min-height:44px}.collection-card .delete-button{min-height:44px;min-width:36px}.header-actions button{min-height:44px}.header-actions .icon-button{min-width:40px}.draw-tools .button{min-height:44px}
 @media(max-width:380px){.header-actions{gap:2px}.header-actions .button{padding-left:6px;padding-right:6px}.header-actions #new-button{padding-left:5px;padding-right:5px}.header-actions .icon-button{min-width:38px}}
 
+.draw-message[data-kind=error]{color:#a14467;background:#fce9ef;border-radius:10px;padding:9px 12px;font-weight:600}
+
 </style>
 </head>
 <body>
@@ -835,6 +837,7 @@ function enterPlay(){
  if(preview){preview.destroy();preview=null;}
  $('workshop').hidden=true;$('play-room').hidden=false;
  $('squeeze-count').textContent='0';$('play-message').textContent='按住压扁 · 拖动拉长 · 松手回弹';
+ $('save-button').textContent=design.id&&saved.some(item=>item.id===design.id)?'保存这次修改':'收进捏捏架';
  if(play)play.destroy();play=E.create($('play-canvas'),{design,mode:'play',onSqueeze,reducedMotion});
  syncLabels();ensureAudio();
  requestAnimationFrame(()=>{play.resize();$('play-room').scrollIntoView({block:'start',behavior:'instant'});$('poke-button').focus({preventScroll:true});});
@@ -865,27 +868,28 @@ function showCollection(){
  $('collection-list').innerHTML=saved.map(d=>'<article class="collection-card"><div class="collection-thumb">'+thumbnail(d)+'</div><h3>'+escape(d.name)+'</h3><p>'+escape(C.materials.find(m=>m.id===d.material).name)+'</p><div class="collection-actions"><button type="button" class="primary small" data-load="'+d.id+'">拿来捏</button><button type="button" class="ghost small" data-edit="'+d.id+'">改一改</button><button type="button" class="icon-button delete-button" data-delete="'+d.id+'" aria-label="移走'+escape(d.name)+'">×</button></div></article>').join('');
  if(!$('collection-dialog').open)$('collection-dialog').showModal();
 }
-function resetDraw(){drawing=[];drawingUndo=[];drawingPointer=null;renderDrawing();$('draw-message').textContent='一笔画出轮廓，最后会自动合上。';}
+function resetDraw(){drawing=[];drawingUndo=[];drawingPointer=null;$('draw-message').removeAttribute('data-kind');renderDrawing();$('draw-message').textContent='一笔画出轮廓，最后会自动合上。';}
 function renderDrawing(){
  const canvas=$('draw-canvas'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
  ctx.clearRect(0,0,w,h);ctx.fillStyle='#fffaf4';ctx.fillRect(0,0,w,h);
  ctx.fillStyle='#ded1e2';for(let x=24;x<w;x+=24)for(let y=24;y<h;y+=24){ctx.beginPath();ctx.arc(x,y,1.1,0,Math.PI*2);ctx.fill();}
  if(!drawing.length){ctx.fillStyle='#9b82a2';ctx.font='18px sans-serif';ctx.textAlign='center';ctx.fillText('画一个属于你的轮廓',w/2,h/2-6);ctx.font='14px sans-serif';ctx.fillText('圆圆的、尖尖的，都可以',w/2,h/2+22);return;}
  ctx.beginPath();drawing.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
- if(!drawingPointer){ctx.closePath();ctx.fillStyle=design.color+'66';ctx.fill();}
+ if(drawingPointer===null){ctx.closePath();ctx.fillStyle=design.color+'66';ctx.fill();}
  ctx.strokeStyle='#86639e';ctx.lineWidth=5;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
  const a=drawing[0];ctx.beginPath();ctx.arc(a.x,a.y,6,0,Math.PI*2);ctx.fillStyle='#f09ab8';ctx.fill();
 }
 function drawPosition(event){const r=$('draw-canvas').getBoundingClientRect();return {x:Math.max(14,Math.min(466,(event.clientX-r.left)*480/r.width)),y:Math.max(14,Math.min(466,(event.clientY-r.top)*480/r.height))};}
+function drawError(message){$('draw-message').textContent=message;$('draw-message').dataset.kind='error';}
 function normalizeDrawing(){
- if(drawing.length<8){toast('再画长一点，画出一个完整轮廓吧。');return null;}
+ if(drawing.length<8){drawError('再画长一点，画出一个完整轮廓吧。');return null;}
  const xs=drawing.map(p=>p.x),ys=drawing.map(p=>p.y),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
- if(maxX-minX<40||maxY-minY<40){toast('轮廓太细了，画得胖乎乎一点会更好捏。');return null;}
+ if(maxX-minX<40||maxY-minY<40){drawError('轮廓太细了，画得胖乎乎一点会更好捏。');return null;}
  const cx=(minX+maxX)/2,cy=(minY+maxY)/2,scale=Math.max(maxX-minX,maxY-minY)/1.8;
  const stride=Math.max(1,Math.ceil(drawing.length/140));
  const points=drawing.filter((_,i)=>i%stride===0).map(p=>({x:(p.x-cx)/scale,y:(p.y-cy)/scale}));
  const clean=C.cleanPoints(points);
- if(!clean){toast('轮廓还没围出一块软团，试着画一个大一点的形状。');return null;}
+ if(!clean){drawError('轮廓还没围出一块软团，试着画一个大一点的形状。');return null;}
  return clean;
 }
 function bind(){
@@ -923,7 +927,7 @@ function bind(){
  $('draw-undo').addEventListener('click',()=>{drawing=drawingUndo.pop()||[];renderDrawing();});
  $('draw-done').addEventListener('click',()=>{const points=normalizeDrawing();if(!points)return;lastDrawn=points;updateDesign({shape:'custom',customPoints:points,name:'我的奇思妙形'});$('draw-dialog').close();toast('独一份的造型做好了，再加点颜色吧。');});
  const dc=$('draw-canvas');
- dc.addEventListener('pointerdown',event=>{if(drawingPointer!==null)return;event.preventDefault();if(drawing.length)drawingUndo.push(drawing.map(p=>({...p})));drawing=[drawPosition(event)];drawingPointer=event.pointerId;dc.setPointerCapture(event.pointerId);renderDrawing();});
+ dc.addEventListener('pointerdown',event=>{if(drawingPointer!==null)return;event.preventDefault();$('draw-message').removeAttribute('data-kind');if(drawing.length)drawingUndo.push(drawing.map(p=>({...p})));drawing=[drawPosition(event)];drawingPointer=event.pointerId;dc.setPointerCapture(event.pointerId);renderDrawing();});
  dc.addEventListener('pointermove',event=>{if(event.pointerId!==drawingPointer)return;event.preventDefault();const p=drawPosition(event),last=drawing[drawing.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)>2&&drawing.length<1600)drawing.push(p);renderDrawing();});
  const finish=event=>{if(event.pointerId!==drawingPointer)return;drawingPointer=null;renderDrawing();$('draw-message').textContent=drawing.length?'轮廓会自动闭合，满意就把它变成捏捏。':'一笔画出轮廓，最后会自动合上。';};
  dc.addEventListener('pointerup',finish);dc.addEventListener('pointercancel',finish);dc.addEventListener('lostpointercapture',finish);
