@@ -3,5 +3,8 @@
   "version": "1.3.0",
   "private": true,
   "description": "A playful same-device card-flipping game for two players",
-  "scripts": { "build": "node scripts/build.cjs" }
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "build:squishy": "node squishy-lab/scripts/build.cjs"
+  }
 }

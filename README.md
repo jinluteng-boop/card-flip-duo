@@ -4,6 +4,14 @@
 
 试玩：https://jinluteng-boop.github.io/card-flip-duo/
 
+## 新增：软乎乎捏捏工坊
+
+自己选材料、画造型、加装饰，做好后可以按压和拉伸，还能保存在本机的捏捏架。
+
+试玩：https://jinluteng-boop.github.io/card-flip-duo/squishy-lab/
+
+源码与说明见 `squishy-lab/`。原来的双人拍圆卡仍在上方地址试玩。
+
 ## 拍卡俱乐部新版
 
 - 纸白卡片俱乐部界面、蓝龙队与橘猫队、薄荷色圆卡擂台。
