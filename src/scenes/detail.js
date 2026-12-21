@@ -1,0 +1,1 @@
+(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory(require('../ui.js'));else root.CardDetailScene=factory(root.CardFlipUI);})(typeof globalThis!=='undefined'?globalThis:this,function(UI){return{render:function(ctx,view,height){return UI.render(ctx,view,height,false);}};});
