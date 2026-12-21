@@ -5,6 +5,7 @@
   "description": "A playful same-device card-flipping game for two players",
   "scripts": {
     "build": "node scripts/build.cjs",
-    "build:squishy": "node squishy-lab/scripts/build.cjs"
+    "build:squishy": "node squishy-lab/mobile/scripts/build.cjs",
+    "build:squishy:legacy": "node squishy-lab/scripts/build.cjs"
   }
 }
