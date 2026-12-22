@@ -1,3 +1,5 @@
+import { createCrust } from './crust.js';
+
 /**
  * Host-driven Canvas 2D port of ../src/engine.js.
  * Original silhouettes, soft-body springs, face, palette and decorations retained.
@@ -10,9 +12,10 @@ const materialProfiles = {
   foam: { spring: 19, damping: 10.4, press: .26, stretch: .94, shine: .32 },
   jelly: { spring: 96, damping: 7.5, press: .24, stretch: 1.05, shine: 1 },
   slime: { spring: 17, damping: 7.6, press: .32, stretch: 1.5, shine: .84 },
-  cloud: { spring: 42, damping: 12.4, press: .32, stretch: .88, shine: .18 }
+  cloud: { spring: 42, damping: 12.4, press: .32, stretch: .88, shine: .18 },
+  crunch: { spring: 26, damping: 9.5, press: .34, stretch: 1.3, shine: .68 }
 };
-const defaults = { material: 'foam', shape: 'cat', color: '#f7aac4', accent: '#b7a0ed', pattern: 'gradient', face: 'happy', decoration: 'none', softness: 55, seed: 7 };
+const defaults = { material: 'foam', shape: 'cat', color: '#f7aac4', accent: '#b7a0ed', pattern: 'gradient', face: 'happy', decoration: 'none', softness: 55, seed: 7, crust: 'medium' };
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const lerp = (a, b, t) => a + (b - a) * t;
 function seeded(seed) { let n = Number(seed) >>> 0; return function () { n = Math.imul(n, 1664525) + 1013904223 >>> 0; return n / 4294967296; }; }
@@ -175,7 +178,7 @@ function buildStaticPaint(design, profile, shapeBounds, makeCanvas) {
 function createToy(initialDesign, options = {}) {
   if (typeof options.makeCanvas !== 'function') throw new Error('createToy requires makeCanvas(width, height) for cached paint surfaces');
   let design = Object.assign({}, defaults, initialDesign || {});
-  let profile, rest, nodes, spots, grain, restBounds, paint;
+  let profile, rest, nodes, spots, grain, restBounds, paint, crust = null;
   let rect = { x: 0, y: 0, w: 500, h: 450 }, scale = 1, center = { x: 0, y: 0 };
   let destroyed = false, count = 0, elapsed = 0, holdPulse = 0, pokeRemaining = 0, maxDeformation = 0;
   let viewLimits = { left: -2.3, right: 2.3, top: -2.3, bottom: 2.3 };
@@ -194,7 +197,11 @@ function createToy(initialDesign, options = {}) {
       if (inside(p, rest)) samples.push({ x: p.x, y: p.y, size: .022 + rand() * .035, rotation: rand() * TAU, hue: Math.floor(rand() * 5), alpha: .35 + rand() * .55 });
     }
     spots = samples.slice(0, 30); grain = samples; maxDeformation = 0; holdPulse = 0;
-    paint = buildStaticPaint(design, profile, restBounds, options.makeCanvas);
+    if (crust) crust.destroy();
+    const coreAccent = '#' + rgb(design.color).map(value => Math.round(lerp(value, 255, .56)).toString(16).padStart(2, '0')).join('');
+    const coreDesign = design.material === 'crunch' ? { ...design, accent: coreAccent } : design;
+    paint = buildStaticPaint(coreDesign, profile, restBounds, options.makeCanvas);
+    crust = design.material === 'crunch' ? createCrust(design, rest, restBounds, { makeCanvas: options.makeCanvas, onCrack: options.onCrack }) : null;
   }
   function setRect(next) {
     if (destroyed || !next || !['x', 'y', 'w', 'h'].every(key => Number.isFinite(next[key]))) return false;
@@ -226,7 +233,8 @@ function createToy(initialDesign, options = {}) {
   function targets() {
     const softness = clamp(Number(design.softness) || 0, 0, 100) / 100;
     const presses = Array.from(pointers.values());
-    const compression = presses.length ? profile.press * (.58 + softness * .65) * Math.min(1.35, .78 + presses.length * .22) : 0;
+    const physical = crust ? crust.dynamics() : profile;
+    const compression = presses.length ? physical.press * (.58 + softness * .65) * Math.min(1.35, .78 + presses.length * .22) : 0;
     let pinch = 1;
     if (presses.length > 1) {
       const a = presses[0], b = presses[1], base = Math.hypot(a.start.x - b.start.x, a.start.y - b.start.y);
@@ -239,7 +247,7 @@ function createToy(initialDesign, options = {}) {
         const dx = clamp(p.now.x - p.start.x, -1.35, 1.35), dy = clamp(p.now.y - p.start.y, -1.35, 1.35);
         const distance = (r.x - p.start.x) ** 2 + (r.y - p.start.y) ** 2;
         const weight = Math.exp(-distance / (design.material === 'slime' ? 1.28 : .94));
-        tx += dx * weight * profile.stretch; ty += dy * weight * profile.stretch;
+        tx += dx * weight * physical.stretch; ty += dy * weight * physical.stretch;
         const edgeWeight = Math.exp(-distance / .19);
         tx -= r.x * edgeWeight * compression * .18; ty -= r.y * edgeWeight * compression * .18;
       }
@@ -252,9 +260,11 @@ function createToy(initialDesign, options = {}) {
     // Ignore suspended-host gaps rather than injecting them into a spring step.
     dt = Math.min(dt, .05); elapsed += dt;
     if (pokeRemaining > 0) { pokeRemaining -= dt; if (pokeRemaining <= 0) { pointers.delete(pokeId); pokeRemaining = 0; } }
+    if (crust) crust.update(dt, Array.from(pointers.values()), warp);
     targets();
     const softness = clamp(Number(design.softness) || 0, 0, 100) / 100;
-    const spring = profile.spring * (1.5 - softness * .9) * (pointers.size ? 2.6 : 1), damping = profile.damping * (pointers.size ? 1.08 : 1);
+    const physical = crust ? crust.dynamics() : profile;
+    const spring = physical.spring * (1.5 - softness * .9) * (pointers.size ? 2.6 : 1), damping = physical.damping * (pointers.size ? 1.08 : 1);
     const steps = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / steps;
     for (let s = 0; s < steps; s++) {
       for (let i = 0; i < nodes.length; i++) {
@@ -344,6 +354,7 @@ function createToy(initialDesign, options = {}) {
     ctx.save(); ctx.translate(center.x, center.y + breathing * scale); ctx.scale(scale, scale);
     ctx.save(); path(ctx, nodes); ctx.clip();
     ctx.drawImage(paint.body, -3, -3, 6, 6);
+    if (crust) crust.draw(ctx, warp);
     drawPattern(ctx); drawDecorations(ctx);
     const glint = warp(-.39, -.42);
     ctx.save(); ctx.translate(glint.x, glint.y); ctx.rotate(-.55); ctx.scale(.7, 1); ctx.drawImage(paint.shine, -.42, -.42, .84, .84); ctx.restore();
@@ -352,7 +363,8 @@ function createToy(initialDesign, options = {}) {
       const q = warp(-.55, -.34); ctx.fillStyle = 'rgba(255,255,255,.56)'; ellipse(ctx, q.x, q.y, .036, .026, -.6);
     }
     drawFace(ctx); ctx.restore();
-    path(ctx, nodes); ctx.strokeStyle = mix(design.color, '#71486f', .22, .28); ctx.lineWidth = .012; ctx.stroke();
+    const edgeColor = crust && !crust.getState().crustBroken ? design.accent : design.color;
+    path(ctx, nodes); ctx.strokeStyle = mix(edgeColor, '#71486f', .22, .28); ctx.lineWidth = .012; ctx.stroke();
     ctx.save(); path(ctx, nodes); ctx.clip(); ctx.translate(-.025, -.037); path(ctx, nodes); ctx.strokeStyle = 'rgba(255,255,255,' + (profile.shine > .6 ? .56 : .24) + ')'; ctx.lineWidth = .022; ctx.stroke(); ctx.restore();
     if (holdPulse > 0 && !reduced) {
       ctx.globalAlpha = holdPulse * .55; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = .012;
@@ -362,12 +374,14 @@ function createToy(initialDesign, options = {}) {
         ctx.lineTo(Math.cos(a) * (1.2 + (1 - holdPulse) * .1), Math.sin(a) * (1.2 + (1 - holdPulse) * .1)); ctx.stroke();
       }
     }
+    if (crust) crust.drawParticles(ctx);
     ctx.restore(); ctx.restore();
   }
   function toWorld(p) { return { x: (p.x - center.x) / scale, y: (p.y - center.y) / scale }; }
   function begin(id, p, pressure) {
     const first = pointers.size === 0;
     pointers.set(id, { start: { x: p.x, y: p.y }, now: { x: p.x, y: p.y } });
+    if (crust) crust.begin(p, pressure, warp, first);
     if (first) {
       count++; holdPulse = 1;
       if (typeof options.onSqueeze === 'function') options.onSqueeze({ count, strength: clamp(pressure || .5, 0, 1) });
@@ -385,10 +399,11 @@ function createToy(initialDesign, options = {}) {
     const held = pointers.get(id); if (!held) return false;
     held.now = toWorld(p); return true;
   }
-  function pointerUp(id) { if (destroyed) return false; return pointers.delete(id); }
-  function releaseAll() { pointers.clear(); pokeRemaining = 0; }
+  function pointerUp(id) { if (destroyed) return false; const removed = pointers.delete(id); if (!pointers.size && crust) crust.release(); return removed; }
+  function releaseAll() { pointers.clear(); pokeRemaining = 0; if (crust) crust.release(); }
   function poke() {
     if (destroyed) return;
+    if (crust) pointers.delete(pokeId);
     begin(pokeId, { x: 0, y: 0 }, .7); pokeRemaining = .33;
   }
   function reset() {
@@ -396,13 +411,14 @@ function createToy(initialDesign, options = {}) {
     releaseAll();
     for (let i = 0; i < nodes.length; i++) Object.assign(nodes[i], { x: rest[i].x, y: rest[i].y, vx: 0, vy: 0, tx: rest[i].x, ty: rest[i].y });
     maxDeformation = 0; holdPulse = 0;
+    if (crust) crust.reset();
   }
   function setDesign(next) {
     if (destroyed) return;
     releaseAll(); design = Object.assign({}, defaults, next || {}); count = 0; rebuild();
   }
-  function getStats() { return { count, pointerCount: pointers.size, maxDeformation, settled: maxDeformation < .006 && pointers.size === 0, material: design.material }; }
-  function destroy() { if (destroyed) return; releaseAll(); destroyed = true; paint = null; warpWeights.clear(); }
+  function getStats() { return { count, pointerCount: pointers.size, maxDeformation, settled: maxDeformation < .006 && pointers.size === 0, material: design.material, ...(crust ? crust.getState() : { crustProgress: 0, crustBroken: false, crustStage: 'none' }) }; }
+  function destroy() { if (destroyed) return; releaseAll(); destroyed = true; paint = null; if (crust) crust.destroy(); crust = null; warpWeights.clear(); }
   rebuild(); setRect(rect);
   return { setDesign, setRect, update, draw, pointerDown, pointerMove, pointerUp, releaseAll, poke, reset, getStats, destroy };
 }

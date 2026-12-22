@@ -7,6 +7,10 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const rect=(x,y,w,h)=>({x,y,w,h});
 const current=(v,key,list)=>list.find(x=>x.id===v.design?.[key])||list[0];
 const nameFor=(v,i)=>(v.names||FALLBACK_NAMES)[i]||FALLBACK_NAMES[i];
+const MATERIAL_LABELS={foam:'慢回弹',jelly:'Q果冻',slime:'拉伸胶',cloud:'云朵棉',crunch:'脆皮'};
+const CRUSTS=(C.crusts||[{id:'thin',name:'薄壳',taps:2},{id:'medium',name:'标准',taps:4},{id:'thick',name:'厚壳',taps:6}]).map(c=>({id:c.id,name:c.name,presses:c.taps}));
+function crustState(view){const raw=Number(view.crustProgress),progress=Number.isFinite(raw)?clamp(raw,0,1):0,broken=Boolean(view.crustBroken)||progress>=1;return {progress,broken,percent:broken?100:Math.min(99,Math.floor(progress*100))};}
+function crustChoice(design){return CRUSTS.find(c=>c.id===design?.crust)||CRUSTS[1];}
 
 /** All coordinates are logical canvas pixels inside the current SDK-safe box. */
 export function layout(view,box){
@@ -53,7 +57,7 @@ export function layout(view,box){
   const row2=bottom-88,row1=row2-100;
   r.caption=rect(x,row1-75,w,61);
   r.toy=rect(x,top+90,w,Math.max(100,r.caption.y-10-top-90));
-  row([['reset','恢复原状'],['save',view.design?.id&&view.collection?.some(d=>d.id===view.design.id)?'更新收藏':'收藏起来',{primary:true}]],row1);
+  row([['reset',view.design?.material==='crunch'?'再裹一层':'恢复原状'],['save',view.design?.id&&view.collection?.some(d=>d.id===view.design.id)?'更新收藏':'收藏起来',{primary:true}]],row1);
   row([['edit','改一改'],['collection','看看作品架']],row2,88,12,'secondary');
   return r;
  }
@@ -62,8 +66,10 @@ export function layout(view,box){
  r.toy=rect(x,bandTop,w,Math.max(100,bandBottom-bandTop));
  r.choiceBand=rect(x,gridY,w,186);
  if(stage==='material'){
-  grid(C.materials.map(m=>['material:'+m.id,m.name,{item:m,selected:view.design?.material===m.id}]),2,gridY,88,10,'material');
-  row([["softness:35","韧一点",{value:35,selected:(view.design?.softness||0)<50}],["softness:65","软软的",{value:65,selected:(view.design?.softness||0)>=50&&(view.design?.softness||0)<80}],["softness:90","超软乎",{value:90,selected:(view.design?.softness||0)>=80}]],controlY,88,10,'softness');
+  grid(C.materials.slice(0,5).map(m=>['material:'+m.id,m.name,{item:m,selected:view.design?.material===m.id}]),3,gridY,88,10,'material');
+  const cw=(w-20)/3;r.materialNote=rect(x+2*(cw+10),gridY+98,cw,88);
+  if(view.design?.material==='crunch')row(CRUSTS.map(c=>['crust:'+c.id,c.name,{value:c.presses,selected:(view.design?.crust||'medium')===c.id}]),controlY,88,10,'crust');
+  else row([["softness:35","韧一点",{value:35,selected:(view.design?.softness||0)<50}],["softness:65","软软的",{value:65,selected:(view.design?.softness||0)>=50&&(view.design?.softness||0)<80}],["softness:90","超软乎",{value:90,selected:(view.design?.softness||0)>=80}]],controlY,88,10,'softness');
   add('next','下一步，捏造型',rect(x,navY,w,88),'primary');
  }else if(stage==='shape'){
   const pages=Math.max(1,Math.ceil(C.shapes.length/6)),page=clamp(Math.floor(view.shapePage||0),0,pages-1);r.page={index:page,count:pages};
@@ -81,7 +87,8 @@ export function layout(view,box){
   add('style-next','下一种装饰',rect(x+w-88,controlY,88,88),'arrow-right');
   r.category=rect(x+100,controlY,w-200,88);
   if(style==='color'){
-   add('color-target',view.colorTarget==='accent'?'搭配色 · 点此切换':'主体色 · 点此切换',r.category,'color-target');
+   const targetLabel=view.design?.material==='crunch'?(view.colorTarget==='accent'?'脆皮色':'软芯色'):(view.colorTarget==='accent'?'搭配色':'主体色');
+   add('color-target',targetLabel+' · 点此切换',r.category,'color-target');
    const half=(w-16)/2,band=r.toy,groupH=Math.min(band.h,half+128),groupY=band.y+(band.h-groupH)/2;
    r.toy=rect(x,groupY,half,groupH);
    const cx=x+half+16,cy=groupY+30,ch=Math.max(88,groupH-128);
@@ -126,16 +133,24 @@ function toyIcon(ctx,design,a){
  const path=C.shapes.find(s=>s.id===design.shape)?.path||C.shapes[3].path;
  const s=Math.min(a.w,a.h)/68,ox=a.x+(a.w-64*s)/2,oy=a.y+(a.h-64*s)/2;
  ctx.save();ctx.translate(ox,oy);ctx.scale(s,s);
- const g=ctx.createLinearGradient(10,6,51,59);g.addColorStop(0,design.color||'#e7c2db');g.addColorStop(1,design.accent||design.color||'#cdb8e9');
+ const crunchy=design.material==='crunch';
+ const g=ctx.createLinearGradient(10,6,51,59);g.addColorStop(0,crunchy?(design.accent||'#efca86'):(design.color||'#e7c2db'));g.addColorStop(1,design.accent||design.color||'#cdb8e9');
  if(design.shape==='custom'&&design.customPoints?.length){ctx.beginPath();design.customPoints.forEach((p,i)=>i?ctx.lineTo(32+p.x*27,32+p.y*27):ctx.moveTo(32+p.x*27,32+p.y*27));ctx.closePath();}else svgPath(ctx,path);
- ctx.fillStyle=g;ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle='#af93b977';ctx.stroke();
+ ctx.fillStyle=g;ctx.fill();ctx.lineWidth=crunchy?2.8:1.5;ctx.strokeStyle=crunchy?'#a4815688':'#af93b977';ctx.stroke();
  ctx.save();ctx.clip();ellipse(ctx,23,15,17,6,'#ffffff55');
+ if(crunchy){
+  ellipse(ctx,47,43,10,13,design.color||'#f5a9bc');
+  ctx.strokeStyle='#94653e99';ctx.lineWidth=1.8;ctx.lineCap='round';ctx.lineJoin='round';
+  for(const pts of [[[38,9],[33,19],[38,27],[33,38],[40,49],[36,60]],[[33,19],[23,21],[15,13]],[[33,38],[22,42],[18,54]],[[40,49],[49,53],[57,49]]]){ctx.beginPath();pts.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke();}
+  ctx.fillStyle='#fff2cfaa';for(const q of [[17,26],[46,18],[26,51],[52,32]]){ctx.beginPath();ctx.moveTo(q[0]-2,q[1]-3);ctx.lineTo(q[0]+3,q[1]-1);ctx.lineTo(q[0]+1,q[1]+3);ctx.lineTo(q[0]-3,q[1]+1);ctx.closePath();ctx.fill();}
+ }
  if(design.decoration==='stars'){sparkle(ctx,15,25,3,'#fff0b4');sparkle(ctx,44,45,3,'#fff0b4');}
  if(design.decoration==='pearls'){for(let i=0;i<5;i++)ellipse(ctx,11+i*9,20+(i%2)*27,2,2,'#fff9e2');}
  if(design.decoration==='sprinkles'){ctx.lineWidth=2;for(let i=0;i<7;i++){ctx.strokeStyle=i%2?'#f3d66b':'#c0a3df';ctx.beginPath();ctx.moveTo(9+i*7,16+(i%3)*15);ctx.lineTo(12+i*7,18+(i%3)*15);ctx.stroke();}}
  ctx.restore();face(ctx,design.face||'happy',32,33,.8);ctx.restore();
 }
 function materialIcon(ctx,id,a){
+ if(id==='crunch'){toyIcon(ctx,{material:'crunch',shape:'heart',color:'#f4a3c5',accent:'#ecc581',face:'happy',decoration:'none'},a);return;}
  const colors={foam:'#ecc3a0',jelly:'#d4b8ef',slime:'#add8bd',cloud:'#c2d9f1'};
  const d={shape:id==='foam'?'toast':id==='jelly'?'blob':id==='slime'?'blob':'cloud',color:colors[id],accent:id==='foam'?'#fff0d6':'#faf5ff',face:'none'};toyIcon(ctx,d,a);
  if(id==='jelly'){ctx.strokeStyle='#fffdfabb';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(a.x+a.w*.23,a.y+a.h*.35);ctx.lineTo(a.x+a.w*.18,a.y+a.h*.51);ctx.stroke();}
@@ -153,11 +168,15 @@ function button(ctx,h,font){
  text(ctx,h.label,h.x+h.w/2,h.y+h.h/2+size*.34,size,650,primary?'#fffafd':P.ink,'center',h.w-26,font);
 }
 function choice(ctx,h,font){
- panel(ctx,h,h.selected?'#eee2f7':'#fffaf8',h.selected?'#ab88c0':P.line,20,h.selected?3:2);
+ const warm=h.kind==='crust'||(h.kind==='material'&&h.item.id==='crunch');
+ panel(ctx,h,h.selected?(warm?'#ffedbf':'#eee2f7'):(warm?'#fff7e4':'#fffaf8'),h.selected?(warm?'#c89a55':'#ab88c0'):(warm?'#e4c994':P.line),20,h.selected?3:2);
  if(h.kind==='material'){
-  materialIcon(ctx,h.item.id,rect(h.x+9,h.y+12,62,62));
-  text(ctx,h.item.short||h.item.name,h.x+81,h.y+38,36,700,P.ink,'left',h.w-89,font);
-  text(ctx,h.item.tag,h.x+81,h.y+72,28,450,P.muted,'left',h.w-89,font);
+  materialIcon(ctx,h.item.id,rect(h.x+(h.w-41)/2,h.y+3,41,41));
+  text(ctx,MATERIAL_LABELS[h.item.id]||h.item.short||h.item.name,h.x+h.w/2,h.y+80,36,700,P.ink,'center',h.w-10,font);
+  if(h.item.id==='crunch'){panel(ctx,rect(h.x+5,h.y+5,33,33),'#efd188',null,9);text(ctx,'新',h.x+21.5,h.y+32,28,700,'#8e652e','center',30,font);}
+ }else if(h.kind==='crust'){
+  text(ctx,'约 '+h.value+' 次',h.x+h.w/2,h.y+34,28,500,'#9b7c4b','center',h.w-14,font);
+  text(ctx,h.label,h.x+h.w/2,h.y+73,36,700,P.ink,'center',h.w-14,font);
  }else if(h.kind==='shape'){
   toyIcon(ctx,{shape:h.item.id,color:h.selected?'#d8b7ed':'#dec9e7',accent:'#fae8ed',face:'happy'},rect(h.x+(h.w-38)/2,h.y+4,38,38));
   text(ctx,h.item.id==='blob'?'软团':h.label,h.x+h.w/2,h.y+80,36,600,P.ink,'center',h.w-10,font);
@@ -209,13 +228,13 @@ function clipBox(ctx,l){ctx.beginPath();ctx.rect(l.box.left,l.box.top,l.box.righ
 
 export function renderBack(ctx,view,box,font){
  const l=layout(view,box);ctx.save();clipBox(ctx,l);
- const t=l.toy;
+ const warm=view.design?.material==='crunch'&&!crustState(view).broken,t=l.toy;
  if(t.w>0&&t.h>0){
   const cx=t.x+t.w/2,cy=t.y+t.h/2,rr=Math.min(t.w,t.h)*.49;
-  const g=ctx.createRadialGradient(cx,cy,rr*.1,cx,cy,rr*1.3);g.addColorStop(0,'#f5e7f5dd');g.addColorStop(.7,'#eee6f299');g.addColorStop(1,'#efe7f000');
+  const g=ctx.createRadialGradient(cx,cy,rr*.1,cx,cy,rr*1.3);g.addColorStop(0,warm?'#fff0d6dd':'#f5e7f5dd');g.addColorStop(.7,warm?'#f3e7d899':'#eee6f299');g.addColorStop(1,warm?'#f3e9dc00':'#efe7f000');
   ellipse(ctx,cx,cy,Math.min(t.w*.49,rr*1.3),Math.min(t.h*.48,rr*1.1),g);
-  ctx.strokeStyle='#c7b3d440';ctx.lineWidth=1.7;ctx.setLineDash([4,8]);ctx.beginPath();ctx.ellipse(cx,cy,t.w*.37,t.h*.32,-.15,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
-  sparkle(ctx,t.x+t.w*.12,t.y+t.h*.22,12,'#d8b9d0');sparkle(ctx,t.x+t.w*.86,t.y+t.h*.68,9,'#bcd4bf');
+  ctx.strokeStyle=warm?'#d0b07c55':'#c7b3d440';ctx.lineWidth=1.7;ctx.setLineDash([4,8]);ctx.beginPath();ctx.ellipse(cx,cy,t.w*.37,t.h*.32,-.15,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
+  sparkle(ctx,t.x+t.w*.12,t.y+t.h*.22,12,warm?'#dab77c':'#d8b9d0');sparkle(ctx,t.x+t.w*.86,t.y+t.h*.68,9,'#bcd4bf');
  }
  if(l.drawArea){
   const a=l.drawArea;panel(ctx,a,'#fffcf8','#d4bfdf',24,2);ctx.save();round(ctx,a.x,a.y,a.w,a.h,24);ctx.clip();for(let yy=a.y+20;yy<a.y+a.h;yy+=24)for(let xx=a.x+20;xx<a.x+a.w;xx+=24)ellipse(ctx,xx,yy,1.4,1.4,'#dccde6');ctx.restore();
@@ -224,25 +243,29 @@ export function renderBack(ctx,view,box,font){
 }
 
 export function renderFront(ctx,view,box,font){
- const l=layout(view,box),x=l.inner.x,w=l.inner.w,y=l.inner.y,center=x+w/2,d=view.design||C.defaults;
+ const l=layout(view,box),x=l.inner.x,w=l.inner.w,y=l.inner.y,center=x+w/2,d=view.design||C.defaults,crunchy=d.material==='crunch',crust=crustState(view);
  ctx.save();clipBox(ctx,l);
  if(l.stage==='feed'){
   text(ctx,'软乎乎捏捏工坊',center,y+25,30,600,P.muted,'center',w,font);
   text(ctx,'把快乐，捏成软软的',center,y+72,44,800,P.ink,'center',w,font);
-  text(ctx,view.compact?'竖屏后继续制作':'轻点一下，看它回弹',center,y+106,28,500,P.muted,'center',w,font);
+  text(ctx,view.compact?'竖屏后继续制作':crunchy?(crust.broken?'轻点软芯，看它回弹':'轻点一下，咔嚓碎一块'):'轻点一下，看它回弹',center,y+106,28,500,P.muted,'center',w,font);
   text(ctx,d.name,center,l.caption.y+31,36,750,P.ink,'center',w-16,font);
-  text(ctx,current(view,'material',C.materials).short+' · 每一只都独一无二',center,l.caption.y+65,28,500,P.muted,'center',w-16,font);
+  text(ctx,crunchy?(crust.broken?'咔嚓完了，软芯露出来啦':'脆皮捏捏 · 外壳已碎 '+crust.percent+'%'):current(view,'material',C.materials).short+' · 每一只都独一无二',center,l.caption.y+65,28,500,P.muted,'center',w-16,font);
   l.hits.forEach(h=>button(ctx,h,font));ctx.restore();return l;
  }
  const titles={material:'选一份软乎手感',shape:'把想象捏成模样',style:'再加一点点可爱',play:d.name,draw:'奇奇怪怪，也很可爱',collection:'我的捏捏架'};
  const categoryNames={color:'配上喜欢的颜色',pattern:'换一身好看花纹',face:'今天是什么表情',decoration:'撒上小小的可爱',name:'给它一个好听的名字'};
  let subtitle=l.stage==='material'?'1 / 3 · 选好材料，再调一点软度':l.stage==='shape'?'2 / 3 · 造型 '+(l.page.index+1)+' / '+l.page.count:l.stage==='style'?'3 / 3 · '+categoryNames[l.style]:l.stage==='play'?current(view,'material',C.materials).short+' · 已经捏了 '+(view.squeezeCount||0)+' 次':l.stage==='draw'?'画一圈，最后一笔会自动合上':'共 '+(view.collection?.length||0)+' 只 · 点一只拿来玩';
+ if(l.stage==='material'&&crunchy)subtitle='1 / 3 · 先选壳厚，再捏造型';
+ if(l.stage==='play'&&crunchy)subtitle=crust.broken?'脆皮 · 软芯已经露出来':'脆皮 · 外壳已碎 '+crust.percent+'%';
  if((l.stage==='draw'||l.stage==='collection')&&view.message)subtitle=view.message;
  text(ctx,titles[l.stage]||titles.material,x,y+35,38,800,P.ink,'left',w,font);
  text(ctx,subtitle,x,y+71,28,500,P.muted,'left',w,font);
  if(l.stage==='play'){
-  text(ctx,view.message||'按住压扁 · 拖动拉长',center,l.caption.y+27,28,550,P.muted,'center',w-12,font);
-  const archiveHint=['pending','read-error','write-error'].includes(view.archiveStatus)&&view.archiveHint?view.archiveHint:'松开手，让快乐慢慢回弹';
+  const instruction=crunchy?(crust.broken?'软芯露出来啦，慢慢揉':'按碎外壳，再慢慢揉软芯'):(view.message||'按住压扁 · 拖动拉长');
+  text(ctx,instruction,center,l.caption.y+27,28,550,P.muted,'center',w-12,font);
+  const shell=crustChoice(d),restHint=crunchy?(crust.broken?'点「再裹一层」，重新咔嚓':shell.name+' · 约 '+shell.presses+' 次轻按碎开'):'松开手，让快乐慢慢回弹';
+  const archiveHint=['pending','read-error','write-error'].includes(view.archiveStatus)&&view.archiveHint?view.archiveHint:restHint;
   text(ctx,archiveHint,center,l.caption.y+59,28,450,'#ae94b8','center',w-12,font);
  }else if(l.stage==='draw'){
   const a=l.drawArea,points=Array.isArray(view.drawPoints)?view.drawPoints:[];
@@ -257,8 +280,13 @@ export function renderFront(ctx,view,box,font){
   text(ctx,label,l.category.x+l.category.w/2,l.category.y+37,36,700,P.ink,'center',l.category.w-8,font);
   text(ctx,'点箭头继续搭配',l.category.x+l.category.w/2,l.category.y+70,28,450,P.muted,'center',l.category.w-8,font);
  }
+ if(l.materialNote){const a=l.materialNote;
+  text(ctx,'先碎壳',a.x+a.w/2,a.y+31,28,650,'#b2905b','center',a.w-12,font);
+  ctx.strokeStyle='#d8bd89';ctx.lineWidth=2.6;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(a.x+a.w/2-6,a.y+42);ctx.lineTo(a.x+a.w/2,a.y+47);ctx.lineTo(a.x+a.w/2+6,a.y+42);ctx.stroke();
+  text(ctx,'再揉芯',a.x+a.w/2,a.y+79,28,550,P.muted,'center',a.w-12,font);
+ }
  for(const h of l.hits){
-  if(['material','shape','softness','color','pattern','face','decoration','name'].includes(h.kind))choice(ctx,h,font);
+  if(['material','shape','softness','crust','color','pattern','face','decoration','name'].includes(h.kind))choice(ctx,h,font);
   else if(h.kind==='collection'){
    panel(ctx,h,'#fffaf7','#ddcde4',24,2);
    toyIcon(ctx,h.design,rect(h.x+16,h.y+9,h.w-32,Math.max(65,h.h-128)));

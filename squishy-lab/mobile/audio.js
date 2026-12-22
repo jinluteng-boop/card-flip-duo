@@ -12,9 +12,14 @@ export function createAudio({ makeAudio, base = '', enabled = true } = {}) {
     return audio;
   }
   const music = make('bgm.mp3', .10, true);
-  const voices = Array.from({ length: 3 }, () => ({ audio: make('plop.mp3', .25, false), serial: 0, primed: false }));
+  const makePool = (source, volume) => Array.from({ length: 3 }, () => ({
+    audio: make(source, volume, false), volume, serial: 0, primed: false
+  }));
+  const voices = makePool('plop.mp3', .25);
+  const crackVoices = makePool('crack.mp3', .28);
+  const allVoices = [...voices, ...crackVoices];
   let isEnabled = !!enabled, unlocked = false, suspended = false, destroyed = false;
-  let musicSerial = 0, musicPending = false, musicPlaying = false, nextVoice = 0;
+  let musicSerial = 0, musicPending = false, musicPlaying = false, nextVoice = 0, nextCrackVoice = 0;
   let lastPlaybackError = null;
 
   function eligible() { return !destroyed && isEnabled && unlocked && !suspended; }
@@ -31,7 +36,9 @@ export function createAudio({ makeAudio, base = '', enabled = true } = {}) {
     pauseAudio(music);
   }
   function stopVoices() {
-    for (const voice of voices) { voice.serial++; pauseAudio(voice.audio); rewind(voice.audio); voice.audio.volume = .25; }
+    for (const voice of allVoices) {
+      voice.serial++; pauseAudio(voice.audio); rewind(voice.audio); voice.audio.volume = voice.volume;
+    }
   }
   function requestMusic() {
     if (!eligible() || musicPending || musicPlaying) return;
@@ -57,17 +64,17 @@ export function createAudio({ makeAudio, base = '', enabled = true } = {}) {
   }
   function primeVoices() {
     if (!eligible()) return;
-    for (const voice of voices) {
+    for (const voice of allVoices) {
       if (voice.primed) continue;
       voice.primed = true;
       const token = ++voice.serial;
       voice.audio.volume = 0;
       let result;
       try { result = voice.audio.play(); }
-      catch (error) { voice.primed = false; voice.audio.volume = .25; record(error); continue; }
+      catch (error) { voice.primed = false; voice.audio.volume = voice.volume; record(error); continue; }
       const finish = () => {
         if (token !== voice.serial) { if (!eligible()) pauseAudio(voice.audio); return; }
-        pauseAudio(voice.audio); rewind(voice.audio); voice.audio.volume = .25;
+        pauseAudio(voice.audio); rewind(voice.audio); voice.audio.volume = voice.volume;
       };
       if (result && typeof result.then === 'function') {
         result.then(finish, error => {
@@ -80,14 +87,12 @@ export function createAudio({ makeAudio, base = '', enabled = true } = {}) {
   function unlock() {
     if (destroyed) return;
     unlocked = true;
-    // Keep both play calls inside the host's original user gesture.
+    // Prime both fixed SFX pools inside the host's original user gesture.
     primeVoices(); requestMusic();
   }
-  function squeeze(_strength) {
-    if (!eligible()) return;
-    const voice = voices[nextVoice]; nextVoice = (nextVoice + 1) % voices.length;
+  function playVoice(voice, volume) {
     const token = ++voice.serial;
-    pauseAudio(voice.audio); rewind(voice.audio); voice.audio.volume = .25;
+    pauseAudio(voice.audio); rewind(voice.audio); voice.audio.volume = volume;
     let result;
     try { result = voice.audio.play(); }
     catch (error) { record(error); return; }
@@ -96,6 +101,19 @@ export function createAudio({ makeAudio, base = '', enabled = true } = {}) {
         if (!eligible()) pauseAudio(voice.audio);
       }, error => { if (token === voice.serial) record(error); });
     }
+  }
+  function squeeze(_strength) {
+    if (!eligible()) return;
+    const voice = voices[nextVoice]; nextVoice = (nextVoice + 1) % voices.length;
+    playVoice(voice, voice.volume);
+  }
+  function crack(strength = 1) {
+    if (!eligible()) return;
+    const amount = Number.isFinite(strength) ? Math.max(0, Math.min(1, strength)) : 1;
+    if (amount === 0) return;
+    const voice = crackVoices[nextCrackVoice];
+    nextCrackVoice = (nextCrackVoice + 1) % crackVoices.length;
+    playVoice(voice, voice.volume * amount);
   }
   function pause() {
     if (destroyed) return;
@@ -116,11 +134,11 @@ export function createAudio({ makeAudio, base = '', enabled = true } = {}) {
   function destroy() {
     if (destroyed) return;
     destroyed = true; stopMusic(); stopVoices();
-    for (const audio of [music, ...voices.map(voice => voice.audio)]) {
+    for (const audio of [music, ...allVoices.map(voice => voice.audio)]) {
       if (typeof audio.destroy === 'function') {
         try { audio.destroy(); } catch (error) { record(error); }
       }
     }
   }
-  return { unlock, squeeze, pause, resume, setEnabled, destroy };
+  return { unlock, squeeze, crack, pause, resume, setEnabled, destroy };
 }

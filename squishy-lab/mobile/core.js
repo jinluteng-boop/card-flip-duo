@@ -12,8 +12,14 @@ export function createGame({canvas,makeCanvas,audio,onChange=()=>{},onFirstFrame
   let width=0,height=0,H=1280,dpr=1,cacheScale=1,box=null,positions=null,snapshot=null,compact=false;
   let active=null,detail=null,wanted='feed',visible=false,destroyed=false,frame=null,lastTime=null,ready=false,dirty=true;
   let detailRequest=null,designKey='',layoutKey='';
-  const toy=createToy(model.state.design,{makeCanvas,reducedMotion,onSqueeze:({strength})=>{model.squeeze();audio?.squeeze(strength);}});
-  const getView=()=>({...model.view(),...(compact?{scene:'feed',compact:true}:{})});
+  const toy=createToy(model.state.design,{makeCanvas,reducedMotion,
+    onSqueeze:({strength})=>{model.squeeze();if(model.state.design.material!=='crunch'||toy.getStats().crustBroken)audio?.squeeze(strength);},
+    onCrack:event=>{model.crack(event);audio?.crack?.(event.strength);}
+  });
+  const getView=()=>{
+    const stats=toy.getStats();
+    return {...model.view(),crustProgress:stats.crustProgress||0,crustBroken:!!stats.crustBroken,...(compact?{scene:'feed',compact:true}:{})};
+  };
   const env={getLayout:()=>{sync();return positions;},getBox:()=>box,getView,model,toy,clock,unlock:()=>audio?.unlock(),act};
   const feed=createFeed(env);active=feed;
   const unsubscribe=model.subscribe(()=>{dirty=true;request();});
@@ -37,7 +43,10 @@ export function createGame({canvas,makeCanvas,audio,onChange=()=>{},onFirstFrame
     box=safeBox(width,height,snapshot,{web,scene:wanted});
     const nextCompact=!!box&&wanted==='detail'&&(box.right-box.left<500||box.bottom-box.top<740);
     if(compact!==nextCompact){active?.cancel();compact=nextCompact;active=compact?feed:wanted==='detail'?detail:feed;}
-    const currentDesign=JSON.stringify(model.state.design);
+    // Names and collection IDs do not change the physical recipe. Saving a
+    // half-cracked creation must not silently restore its shell.
+    const {name:designName,id:collectionId,...recipe}=model.state.design;
+    const currentDesign=JSON.stringify(recipe);
     if(currentDesign!==designKey){toy.setDesign(model.state.design);designKey=currentDesign;}
     positions=box?layout(getView(),box):{hits:[],toy:{x:0,y:0,w:0,h:0}};
     const key=JSON.stringify([wanted,model.state.stage,positions.toy]);

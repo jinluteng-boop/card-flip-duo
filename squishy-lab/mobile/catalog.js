@@ -3,8 +3,10 @@ const materials=[
 {id:'foam',name:'慢回弹海绵',short:'慢回弹',tag:'慢慢鼓起来',description:'软软压下去，松手后慢慢恢复。',color:'#f6c9a9',feel:'像一块刚出炉的软面包',icon:'foam'},
 {id:'jelly',name:'Q 弹果冻',short:'Q 弹果冻',tag:'晃晃弹弹',description:'透亮又 Q 弹，松手还会轻轻晃。',color:'#d7b8f5',feel:'轻轻一戳，快乐晃两下',icon:'jelly'},
 {id:'slime',name:'拉伸软胶',short:'拉伸软胶',tag:'拉长一点点',description:'跟着手指延展，拉成奇妙的样子。',color:'#bce6c9',feel:'往外拖一拖，看看能变多长',icon:'slime'},
-{id:'cloud',name:'云朵棉',short:'云朵棉',tag:'蓬松软绵绵',description:'像捧住一团云，轻柔又有空气感。',color:'#c7dcf8',feel:'把一小团云捏在手心',icon:'cloud'}
+{id:'cloud',name:'云朵棉',short:'云朵棉',tag:'蓬松软绵绵',description:'像捧住一团云，轻柔又有空气感。',color:'#c7dcf8',feel:'把一小团云捏在手心',icon:'cloud'},
+{id:'crunch',name:'脆皮捏捏',short:'脆皮',tag:'咔嚓碎开壳',description:'先按裂脆脆的外壳，再揉里面软软的芯。',color:'#ecd0a1',feel:'咔嚓一下，露出软软的夹心',icon:'crunch'}
 ];
+const crusts=[{id:'thin',name:'薄壳',taps:2},{id:'medium',name:'标准',taps:4},{id:'thick',name:'厚壳',taps:6}];
 const shapes=[
 {id:'cat',name:'猫猫团',path:'M12 25 L10 8 Q11 3 25 16 Q32 13 39 16 Q53 3 54 8 L52 25 Q62 51 43 57 Q32 61 21 57 Q2 51 12 25 Z'},
 {id:'bunny',name:'兔兔团',path:'M17 27 Q8 2 18 2 Q27 1 28 24 L35 24 Q37 1 46 3 Q55 5 45 28 Q58 41 49 53 Q32 66 15 53 Q6 42 17 27 Z'},
@@ -22,7 +24,7 @@ const colors=[{hex:'#f5a9bc',name:'草莓粉'},{hex:'#b5a1ee',name:'芋泥紫'},
 const patterns=[{id:'plain',name:'纯色'},{id:'gradient',name:'双色奶冻'},{id:'marble',name:'奶油漩涡'},{id:'rainbow',name:'彩虹糖'}];
 const faces=[{id:'happy',name:'开心脸',symbol:'◡'},{id:'sleepy',name:'困困脸',symbol:'−'},{id:'wink',name:'眨眨眼',symbol:'⌣'},{id:'none',name:'不要表情',symbol:'○'}];
 const decorations=[{id:'none',name:'干干净净'},{id:'sprinkles',name:'彩色糖针'},{id:'stars',name:'星星碎片'},{id:'pearls',name:'珍珠颗粒'}];
-const defaults={name:'草莓奶冻猫',material:'foam',shape:'cat',color:'#f5a9bc',accent:'#f8e5b2',pattern:'gradient',face:'happy',decoration:'sprinkles',softness:65,seed:317};
+const defaults={name:'草莓奶冻猫',material:'foam',shape:'cat',color:'#f5a9bc',accent:'#f8e5b2',pattern:'gradient',face:'happy',decoration:'sprinkles',softness:65,crust:'medium',seed:317};
 const has=(array,id)=>array.some(x=>x.id===id);
 const isHex=x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x);
 function cleanPoints(points){
@@ -35,7 +37,7 @@ function cleanPoints(points){
 }
 function sanitize(raw){
  raw=raw&&typeof raw==='object'?raw:{}; const d={...defaults};
- for(const key of ['material','pattern','face','decoration']){const list={material:materials,pattern:patterns,face:faces,decoration:decorations}[key];if(has(list,raw[key]))d[key]=raw[key];}
+ for(const key of ['material','pattern','face','decoration','crust']){const list={material:materials,pattern:patterns,face:faces,decoration:decorations,crust:crusts}[key];if(has(list,raw[key]))d[key]=raw[key];}
  if(has(shapes,raw.shape))d.shape=raw.shape;
  const points=cleanPoints(raw.customPoints);if(raw.shape==='custom'&&points){d.shape='custom';d.customPoints=points;}
  if(isHex(raw.color))d.color=raw.color;if(isHex(raw.accent))d.accent=raw.accent;
@@ -48,7 +50,7 @@ function sanitize(raw){
 function surprise(random){
  const r=typeof random==='function'?random:Math.random;const pick=a=>a[Math.min(a.length-1,Math.max(0,Math.floor(r()*a.length)))];
  const material=pick(materials),shape=pick(shapes),color=pick(colors),accent=pick(colors);
- return sanitize({name:color.name.replace(/粉|紫|绿|蓝|黄|橙|白|棕$/,'')+shape.name,material:material.id,shape:shape.id,color:color.hex,accent:accent.hex,pattern:pick(patterns).id,face:pick(faces).id,decoration:pick(decorations).id,softness:Math.round(35+r()*60),seed:Math.floor(r()*999999)});
+ return sanitize({name:color.name.replace(/粉|紫|绿|蓝|黄|橙|白|棕$/,'')+(material.id==='crunch'?'脆皮':'')+shape.name,material:material.id,shape:shape.id,color:color.hex,accent:accent.hex,pattern:pick(patterns).id,face:pick(faces).id,decoration:pick(decorations).id,crust:pick(crusts).id,softness:Math.round(35+r()*60),seed:Math.floor(r()*999999)});
 }
-export {materials,shapes,colors,patterns,faces,decorations,defaults,sanitize,surprise,cleanPoints};
-export default {materials,shapes,colors,patterns,faces,decorations,defaults,sanitize,surprise,cleanPoints};
+export {materials,crusts,shapes,colors,patterns,faces,decorations,defaults,sanitize,surprise,cleanPoints};
+export default {materials,crusts,shapes,colors,patterns,faces,decorations,defaults,sanitize,surprise,cleanPoints};

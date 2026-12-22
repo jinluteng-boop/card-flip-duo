@@ -25,7 +25,10 @@ export function createDetail({getLayout,getBox,getView,model,act,toy,unlock,cloc
           else sample(kind,p);
           return true;
         }
-        if(contains(layout.toy,p)&&toy.pointerDown(id,p)){pointers.set(id,{kind:'toy'});unlock();return true;}
+        if(contains(layout.toy,p)){
+          unlock();
+          if(toy.pointerDown(id,p)){pointers.set(id,{kind:'toy'});return true;}
+        }
         return false;
       }
       const pointer=pointers.get(id);if(!pointer)return false;
